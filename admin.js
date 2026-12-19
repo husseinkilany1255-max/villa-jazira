@@ -74,13 +74,14 @@
         app().appendChild(bar);
 
         const tabs = el("div", { class: "tabs" });
-        [["halls", "القاعات"], ["rooms", "الغرف"], ["requests", "طلبات الحجز"], ["settings", "الصفحة"]].forEach(([k, l]) => {
+        [["halls", "القاعات"], ["rooms", "الغرف"], ["days", "الأيام المحجوزة"], ["requests", "طلبات الحجز"], ["settings", "الصفحة"]].forEach(([k, l]) => {
             const b = el("button", { class: "tab", type: "button", "aria-pressed": String(state.tab === k) }, [l]);
             b.addEventListener("click", () => { state.tab = k; state.editing = null; renderApp(); });
             tabs.appendChild(b);
         });
         app().appendChild(tabs);
 
+        if (state.tab === "days") return renderDays();
         if (state.tab === "requests") return renderRequests();
         if (state.tab === "settings") return renderSettings();
         if (state.editing) return renderEditor(state.editing);
@@ -192,6 +193,47 @@
             state.editing = null; renderApp();
         });
         app().appendChild(del);
+    }
+
+
+    async function renderDays() {
+        const wrap = el("div", null, [el("p", { class: "fact" }, ["علّم اليوم المحجوز لكل قاعة بضغطة. الزبون مش هيقدر يختار اليوم ده."])]);
+        app().appendChild(wrap);
+        if (!state.availability) {
+            try { state.availability = await window.DB.listAvailability(); }
+            catch (e) { state.availability = []; wrap.appendChild(el("p", { class: "status" }, ["مش قادر أحمّل الأيام: " + e.message])); }
+        }
+        const AR = "٠١٢٣٤٥٦٧٨٩";
+        const ar = (x) => String(x).replace(/[0-9]/g, (d) => AR[+d]);
+        const WEEK = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+        const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+        const base = new Date(); base.setHours(0, 0, 0, 0);
+        const ds = Array.from({ length: 30 }, (_, i) => {
+            const d = new Date(base); d.setDate(base.getDate() + i);
+            const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+            return { iso, label: WEEK[d.getDay()] + " " + ar(d.getDate()) + " " + MONTHS[d.getMonth()] };
+        });
+        const isBooked = (venueId, iso) => (state.availability || []).some((a) => a.venue_id === venueId && a.date === iso);
+        state.venues.filter((v) => v.section !== "rooms").forEach((v) => {
+            const card = el("div", { class: "req" }, [el("div", { class: "who" }, [v.name])]);
+            const grid = el("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin-top:10px" });
+            ds.forEach((d) => {
+                const booked = isBooked(v.id, d.iso);
+                const b = el("button", { class: "tab", type: "button", "aria-pressed": String(booked), style: "font-size:12px;padding:8px 6px" }, [d.label + (booked ? " ✕" : "")]);
+                b.addEventListener("click", async () => {
+                    b.disabled = true;
+                    try {
+                        await window.DB.setAvailability(v.id, d.iso, "full", !booked);
+                        state.availability = await window.DB.listAvailability();
+                        toast(booked ? "اليوم بقى متاح" : "اليوم اتقفل");
+                        renderApp();
+                    } catch (e) { toast("مش قادر أحفظ: " + e.message); b.disabled = false; }
+                });
+                grid.appendChild(b);
+            });
+            card.appendChild(grid);
+            app().appendChild(card);
+        });
     }
 
     async function renderRequests() {
