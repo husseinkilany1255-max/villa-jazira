@@ -3,7 +3,13 @@
     const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
     const PERIODS = [{ v: "morning", l: "صباح" }, { v: "evening", l: "مسائية" }, { v: "full", l: "يوم كامل" }];
 
-    const state = { venues: [], settings: null, placeId: "", dayIso: "", period: "", name: "", phone: "", notes: "" };
+    const state = { venues: [], settings: null, placeId: "", dayIso: "", period: "", name: "", phone: "", notes: "", availability: [] };
+
+    // يوم مقفول لو القاعة محجوزة فيه كله، أو محجوزة في الفترة المختارة
+    function closedFor(venueId, iso, period) {
+        if (!venueId) return false;
+        return (state.availability || []).some((a) => a.venue_id === venueId && a.date === iso && (a.period === "full" || a.period === "يوم كامل" || !period || a.period === period));
+    }
 
     function el(tag, attrs, children) {
         const node = document.createElement(tag);
@@ -133,10 +139,11 @@
         const dayWrap = el("div", { class: "days" });
         const ds = days(21);
         ds.forEach((d) => {
-            const b = el("button", { class: "day", type: "button", "aria-pressed": String(state.dayIso === d.iso) }, [
-                el("span", { class: "w" }, [d.w]), el("span", { class: "n" }, [String(d.n)]), el("span", { class: "m" }, [d.m])
+            const off = closedFor(state.placeId, d.iso, state.period);
+            const b = el("button", { class: "day" + (off ? " off" : ""), type: "button", "aria-pressed": String(state.dayIso === d.iso), "aria-disabled": off ? "true" : "false", title: off ? "اليوم ده محجوز" : "" }, [
+                el("span", { class: "w" }, [d.w]), el("span", { class: "n" }, [String(d.n)]), el("span", { class: "m" }, [off ? "محجوز" : d.m])
             ]);
-            b.addEventListener("click", () => { state.dayIso = d.iso; render(); });
+            if (!off) b.addEventListener("click", () => { state.dayIso = d.iso; render(); });
             dayWrap.appendChild(b);
         });
         s2.appendChild(dayWrap);
@@ -177,6 +184,7 @@
         const problems = [];
         if (!place) problems.push("اختار المكان");
         if (!day) problems.push("اختار اليوم");
+        if (day && closedFor(state.placeId, day.iso, state.period)) problems.push("اليوم ده محجوز — اختار يوم تاني");
         if (!periodLabel) problems.push("اختار الفترة");
         if (state.name.trim().length < 3) problems.push("اكتب اسمك");
         if (state.phone.replace(/[^0-9]/g, "").length < 10) problems.push("اكتب رقم موبايل صح");
@@ -222,6 +230,7 @@
         try {
             state.settings = await window.DB.getSettings();
             state.venues = await window.DB.listVenues();
+            try { state.availability = await window.DB.listAvailability(); } catch (e2) { state.availability = []; }
         } catch (e) {
             document.getElementById("app").innerHTML = '<p class="loading">مش قادر أحمّل بيانات المكان. جرب تحدّث الصفحة.</p>';
             return;
