@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+
+Sitemap: https://husseinkilany1255-max.github.io/villa-jazira/sitemap.xml
