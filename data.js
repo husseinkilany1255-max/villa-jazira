@@ -107,6 +107,24 @@
             return { src: CFG.SUPABASE_URL.replace(/\/$/, "") + "/storage/v1/object/public/" + CFG.BUCKET + "/" + name, alt: "" };
         },
 
+        async listAvailability() {
+            if (!useSupabase) return readMock().availability || [];
+            return sb("/rest/v1/availability?select=venue_id,date,period,status", { headers: sbHeaders() });
+        },
+        async setAvailability(venueId, date, period, booked) {
+            if (!useSupabase) {
+                const db = readMock(); db.availability = db.availability || [];
+                db.availability = db.availability.filter((a) => !(a.venue_id === venueId && a.date === date && a.period === period));
+                if (booked) db.availability.push({ venue_id: venueId, date, period, status: "booked" });
+                writeMock(db); return;
+            }
+            if (!booked) {
+                await sb("/rest/v1/availability?venue_id=eq." + encodeURIComponent(venueId) + "&date=eq." + encodeURIComponent(date) + "&period=eq." + encodeURIComponent(period), { method: "DELETE", headers: sbHeaders() });
+                return;
+            }
+            await sb("/rest/v1/availability", { method: "POST", headers: sbHeaders({ Prefer: "resolution=merge-duplicates" }), body: JSON.stringify([{ venue_id: venueId, date, period, status: "booked" }]) });
+        },
+
         async createRequest(r) {
             const row = Object.assign({ status: "new" }, r);
             if (!useSupabase) { const db = readMock(); db.requests.unshift(Object.assign({ id: "req-" + Date.now(), created_at: new Date().toISOString() }, row)); writeMock(db); return row; }
